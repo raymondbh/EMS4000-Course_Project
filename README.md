@@ -1,10 +1,58 @@
-# EMS4000 Project - September 2025
+# EMS4000 MEMS Sensor Project
 
-## MEMS Sensor Interface Study and Hands-on Practice
-
-**Instructor:** M. N. Akram
+**Course:** EMS4000 - Embedded Systems and Sensor Technology  
+**Date:** November 2025  
+**Instructor:** M. N. Akram  
+**Platform:** STM32 Nucleo-F401RE + Zephyr RTOS v4.2.0
 
 ---
+
+## 📋 Project Overview
+
+This project implements a MEMS sensor data acquisition system:
+- **Objective:** Sample BMP280 sensor data (pressure/temperature)
+- **Collection:** 300 samples @ 1 Hz → CSV format
+- **Analysis:** Statistical analysis and visualization with Python
+- **Documentation:** Technical report following best practices
+
+**Current Status:** ✅ Professional West manifest structure implemented, BMP280 functional
+
+---
+
+## 🚀 Quick Start
+
+### Prerequisites
+- Git, Python 3.10+, West (`pip install west`)
+- GNU ARM Embedded Toolchain 12.2.1
+- STM32CubeProgrammer
+
+### Setup & Build
+
+```powershell
+# 1. Clone and setup environment
+git clone <repo-url>
+cd Project
+. .\setup_env.ps1
+
+# 2. Initialize West workspace
+west init -l .
+west update
+
+# 3. Build and flash
+cd app
+west build -b nucleo_f401re
+west flash
+
+# 4. Collect data
+cd ..\scripts
+python read_serial.py
+```
+
+See **[DEVLOG.md](DEVLOG.md)** for complete development history.
+
+---
+
+## MEMS Sensor Interface Study and Hands-on Practice
 
 ## Hardware/Software Components
 
