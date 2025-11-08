@@ -1,0 +1,12 @@
+﻿/*
+ * Device tree overlay for STM32 Nucleo-F401RE
+ * I2C only - testing BMP280 without DHT11
+ */
+
+/* I2C1: PB8/PB9 (D15/D14 Arduino digital pins) */
+&i2c1 {
+    pinctrl-0 = <&i2c1_scl_pb8 &i2c1_sda_pb9>;
+    pinctrl-names = "default";
+    status = "okay";
+    clock-frequency = <I2C_BITRATE_FAST>;
+};
