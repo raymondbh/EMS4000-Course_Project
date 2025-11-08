@@ -1,0 +1,505 @@
+# Development Log - EMS4000 MEMS Sensor Project
+
+**Project:** MEMS Sensor Data Acquisition  
+**Course:** EMS4000  
+**Platform:** STM32 Nucleo-F401RE + Zephyr RTOS  
+**Date Started:** November 2025  
+**Status:** ✅ BMP280 Working | ⚠️ DHT11 Conflict
+
+---
+
+## 📋 Project Overview
+
+### Objective
+Create a MEMS sensor data acquisition system that:
+- Samples BMP280 (pressure/temperature) and DHT11 (temperature/humidity)
+- Collects 300 samples at 1 Hz
+- Outputs data via UART as CSV
+- Analyzes data with Python
+- Generates technical report
+
+### Current Status
+
+**Working:**
+- ✅ STM32 Nucleo-F401RE with Zephyr RTOS
+- ✅ BMP280 sensor (I2C raw communication)
+  - Pressure: 1004.70 hPa
+  - Temperature: 25.03°C
+- ✅ Firmware builds and flashes successfully
+- ✅ Serial communication (COM3, 115200 baud)
+- ✅ Python data logging script ready
+
+**Issues:**
+- ⚠️ DHT11 causes I2C conflict with BMP280 when defined in device tree
+- ⚠️ Code scattered between `zephyrproject/applications` and `Project/`
+
+---
+
+## 🛠️ Technical Stack
+
+### Hardware
+- **Board:** STM32 Nucleo-F401RE
+  - MCU: STM32F401RE (ARM Cortex-M4, 84 MHz)
+  - Flash: 512 KB
+  - RAM: 96 KB
+- **Sensors:** Arduino Sensor Kit
+  - BMP280: Pressure/Temperature (I2C @ 0x77)
+  - DHT11: Temperature/Humidity (GPIO @ PB3/D3)
+- **I2C Configuration:**
+  - Bus: I2C1
+  - Pins: PB8/PB9 (Arduino D15/D14)
+  - Speed: 400 kHz (FAST mode)
+- **Serial:** COM3, 115200 baud, 8N1
+
+### Software Environment
+
+**Development System:**
+- OS: Windows 11
+- Shell: PowerShell 5.1
+- Python: 3.13.9
+
+**RTOS & Build System:**
+- Zephyr RTOS: v4.2.99 (v4.2.0-4636-gb8541c53eeaf)
+- West: 1.5.0
+- CMake: 4.1.1
+- Ninja: 1.12.1
+
+**Toolchain:**
+- Primary: GNU ARM Embedded 12.2.1 mpacbti-rel1
+- Location: `C:\Program Files (x86)\Arm GNU Toolchain arm-none-eabi\12.2 mpacbti-rel1`
+- Short path: `C:\PROGRA~2\ARMGNU~1\12977F~1.2MP` (required for spaces)
+- Alternative: Zephyr SDK 0.16.8 (incomplete - missing toolchain files)
+
+**Flash Tool:**
+- STM32CubeProgrammer: v2.18.0
+- ST-LINK: FW V2J42M27
+
+### Important Paths
+
+```
+Zephyr Workspace:   C:\Users\raymond\Documents\fag\EMS4000\zephyrproject
+Zephyr Source:      C:\Users\raymond\Documents\fag\EMS4000\zephyrproject\zephyr
+Application:        C:\Users\raymond\Documents\fag\EMS4000\zephyrproject\applications\ems4000_sensor
+Git Repository:     C:\Users\raymond\Documents\fag\EMS4000\Project
+Toolchain:          C:\PROGRA~2\ARMGNU~1\12977F~1.2MP
+```
+
+### Environment Variables
+
+```powershell
+$env:ZEPHYR_BASE = "C:\Users\raymond\Documents\fag\EMS4000\zephyrproject\zephyr"
+$env:GNUARMEMB_TOOLCHAIN_PATH = "C:\PROGRA~2\ARMGNU~1\12977F~1.2MP"
+```
+
+---
+
+## 🔍 Key Technical Findings
+
+### 1. BMP280 vs BME280 Driver Incompatibility
+
+**Problem:**
+- Arduino Sensor Kit uses **BMP280** (Chip ID: 0x58)
+- Zephyr has **BME280** driver (expects Chip ID: 0x60)
+- Driver Kconfig says "BME280/BMP280" but driver doesn't accept 0x58
+
+**Solution:**
+- Implemented raw I2C communication to BMP280
+- Used Bosch compensation algorithms from datasheet
+- Manual calibration data reading (24 bytes from 0x88)
+- Temperature compensation for pressure calculation
+
+**Code Structure:**
+```c
+struct bmp280_calib { /* 12 calibration parameters */ };
+int32_t bmp280_compensate_temp(int32_t adc_T);
+uint32_t bmp280_compensate_press(int32_t adc_P);
+```
+
+### 2. I2C Communication Issues
+
+**Problem:**
+- `i2c_reg_read_byte()` returned error -5 (EIO)
+- `i2c_reg_write_byte()` also failed
+
+**Root Cause:**
+- When BMP280 sensor defined in device tree overlay, driver init fails
+- Driver initialization happens before user code can access I2C
+
+**Solution:**
+- Remove sensor from device tree - only define I2C bus
+- Use raw I2C functions: `i2c_write_read()`, `i2c_burst_read()`
+- Manual sensor initialization in application code
+
+**Working approach:**
+```c
+// Overlay: only enable I2C bus
+&i2c1 {
+    status = "okay";
+    clock-frequency = <I2C_BITRATE_FAST>;
+    // NO sensor nodes!
+};
+
+// Code: manual I2C access
+i2c_write_read(i2c_dev, addr, &reg, 1, &data, 1);
+```
+
+### 3. I2C Speed Sensitivity
+
+**Finding:**
+- `I2C_BITRATE_FAST` (400 kHz): ✅ Works perfectly
+- `I2C_BITRATE_STANDARD` (100 kHz): ❌ No devices found
+
+**Possible reasons:**
+- Pull-up resistor values optimized for fast mode
+- Timing issues with standard mode
+- Arduino Sensor Kit hardware design
+
+### 4. DHT11 Conflict
+
+**Problem:**
+- BMP280 works perfectly when alone
+- Adding DHT11 to device tree causes BMP280 I2C to fail
+- DHT11 uses PB3 (GPIO), BMP280 uses PB8/PB9 (I2C)
+- No pin overlap, yet conflict exists
+
+**Debug output:**
+```
+DEBUG: Chip ID read failed or wrong ID (ret=-5, id=0x02)
+WARNING: BMP280 not available
+INFO: DHT11 initialized
+```
+
+**Theories:**
+1. Device tree initialization order
+2. GPIO subsystem affecting I2C
+3. Clock/power domain conflict
+4. Driver initialization side effects
+
+**Status:** Not resolved yet
+
+### 5. Toolchain Path Issues
+
+**Problem:**
+- Toolchain installed to path with spaces
+- CMake/Ninja cannot handle spaces in paths
+
+**Solution:**
+- Use Windows 8.3 short path notation
+- `C:\Program Files (x86)\...` → `C:\PROGRA~2\...`
+- Find with: `dir /x "C:\Program Files (x86)"`
+
+### 6. Device Tree Debugging
+
+**Key lesson:**
+- I2C scanner found devices: 0x19, 0x38, 0x3C, 0x77
+- 0x3C = SSD1306 display (from other project)
+- 0x77 = BMP280 confirmed
+- Scanner uses simple `i2c_read(buf, 1, addr)`
+- This works when sensor NOT in device tree
+
+---
+
+## 📁 Project Structure
+
+### ✅ Professional West Manifest Structure (Current)
+
+```
+C:\Users\raymond\Documents\fag\EMS4000\
+├── .west\                      # West workspace metadata
+├── zephyr\                     # Zephyr RTOS (managed by West)
+├── modules\                    # Zephyr modules (managed by West)
+│
+└── Project\                    # ✅ Git repository (Manifest repo)
+    ├── west.yml                # West manifest - pins Zephyr v4.2.0
+    ├── setup_env.ps1           # Environment setup script
+    ├── .gitignore              # Ignores zephyr/, modules/, build/
+    ├── README.md               # Project overview
+    ├── INSTRUCTIONS.md         # Assignment requirements
+    ├── DEVLOG.md               # This file
+    │
+    ├── app\                    # ✅ Application code (IN Git)
+    │   ├── src\
+    │   │   └── main.c          # Sensor acquisition with BMP280
+    │   ├── boards\
+    │   │   └── nucleo_f401re.overlay  # Device tree
+    │   ├── prj.conf            # Kconfig settings
+    │   ├── CMakeLists.txt      # Build configuration
+    │   └── README.md           # Build instructions
+    │
+    ├── scripts\                # ✅ Python utilities
+    │   └── read_serial.py      # Serial data logger
+    │
+    ├── data\                   # Data files
+    │   └── sensor_data.csv
+    │
+    ├── analysis\               # Analysis tools
+    │   └── analyze_data.py
+    │
+    └── docs\                   # Documentation
+        ├── sensor_config.md
+        └── pin_mapping.md
+```
+
+### ✅ Benefits of New Structure
+- ✅ **All project code in Git** - firmware, scripts, docs
+- ✅ **West manifest** - pins exact Zephyr version (v4.2.0)
+- ✅ **Reproducible** - anyone can clone and build
+- ✅ **Professional** - follows Zephyr best practices
+- ✅ **Portable** - Works on Windows, Linux, macOS
+- ✅ **Environment script** - Easy setup with setup_env.ps1
+
+---
+
+## 🔧 Build & Flash Workflow
+
+### First Time Setup
+
+```powershell
+# 1. Clone the repository
+git clone <your-repo-url>
+cd Project
+
+# 2. Set up environment
+. .\setup_env.ps1
+
+# 3. Initialize West workspace and fetch Zephyr
+west init -l .
+west update
+
+# Now you have:
+# - Zephyr v4.2.0 in ../zephyr/
+# - All required modules in ../modules/
+```
+
+### Daily Development Workflow
+
+```powershell
+# 1. Set up environment (in each new terminal)
+cd C:\Users\raymond\Documents\fag\EMS4000\Project
+. .\setup_env.ps1
+
+# 2. Build
+cd app
+west build -b nucleo_f401re
+
+# 3. Flash to board
+west flash
+
+# 4. Monitor serial output
+cd ..\scripts
+python read_serial.py
+```
+
+### Environment Variables (set by setup_env.ps1)
+
+```powershell
+$env:ZEPHYR_BASE = "C:\Users\raymond\Documents\fag\EMS4000\zephyr"
+$env:ZEPHYR_TOOLCHAIN_VARIANT = "gnuarmemb"
+$env:GNUARMEMB_TOOLCHAIN_PATH = "C:\PROGRA~2\ARMGNU~1\12977F~1.2MP"
+```
+
+### Common Issues & Solutions
+
+**"BOARD is not defined"**
+- Add `-b nucleo_f401re` to build command
+
+**"west: command not found"**
+- Use `python3.13 -m west` instead of `west`
+
+**"Toolchain not found"**
+- Check `$env:GNUARMEMB_TOOLCHAIN_PATH`
+- Use short path (8.3 format)
+
+**"Permission denied" during flash**
+- Close STM32CubeProgrammer GUI
+- Close all serial terminal connections
+
+---
+
+## 📊 Data Collection
+
+### Serial Communication
+
+**Configuration:**
+- Port: COM3
+- Baud: 115200
+- Data bits: 8
+- Parity: None
+- Stop bits: 1
+
+**Data Format (CSV):**
+```
+Timestamp,Pressure,BMP_Temp,DHT_Temp,Humidity
+600,1004.70,25.03,0.00,0.00
+```
+
+**Units:**
+- Timestamp: milliseconds since boot
+- Pressure: hPa (hectopascals)
+- Temperature: °C
+- Humidity: %
+
+### Python Data Logger
+
+**File:** `applications/ems4000_sensor/src/read_serial.py`
+
+```python
+# Usage
+python read_serial.py
+
+# Output: ../Project/data/sensor_data.csv
+```
+
+---
+
+## 🎯 Timeline & Progress
+
+### Session 1: Initial Setup
+- ✅ Created Git repository
+- ✅ Converted project brief to README.md
+- ✅ Chose Zephyr RTOS over Arduino
+
+### Session 2: Zephyr Setup
+- ✅ Installed Zephyr SDK 0.16.8
+- ✅ Created application structure
+- ✅ Initial device tree overlay
+- ⚠️ SDK incomplete (missing toolchain)
+
+### Session 3: Toolchain Issues
+- ✅ Installed GNU ARM Embedded toolchain
+- ✅ Fixed path issues with short paths
+- ✅ First successful build
+
+### Session 4: Sensor Integration
+- ✅ Attempted MMA7660FC (no driver - removed)
+- ✅ Added BMP280 and DHT11 to overlay
+- ❌ BMP280 "not ready" error
+
+### Session 5: I2C Debugging
+- ✅ Created I2C scanner
+- ✅ Found devices: 0x19, 0x38, 0x3C, 0x77
+- ✅ Confirmed BMP280 at 0x77
+- ❌ Sensor driver still failing
+
+### Session 6: Discovery
+- ✅ Found BMP280 vs BME280 incompatibility
+- ✅ Implemented raw I2C communication
+- ✅ Read chip ID: 0x58 (BMP280)
+- ✅ Got first sensor readings!
+
+### Session 7: Calibration
+- ✅ Implemented Bosch compensation algorithms
+- ✅ Read calibration data from sensor
+- ✅ Converted raw ADC to physical units
+- ✅ Verified: 1004.70 hPa, 25.03°C
+
+### Session 9: Professional Reorganization (CURRENT)
+- ✅ Created `west.yml` manifest pinning Zephyr v4.2.0
+- ✅ Moved firmware to `Project/app/` (now in Git!)
+- ✅ Created `setup_env.ps1` for easy environment setup
+- ✅ Added `scripts/read_serial.py` to project
+- ✅ Updated `.gitignore` for Zephyr workspace
+- ✅ Initialized West workspace with `west init -l .`
+- ✅ Successfully built and flashed from new structure
+- ✅ Committed to Git with professional structure
+- 🎯 **Result:** Professional, reproducible, best-practice project!
+
+---
+
+## 🚧 Current Blockers
+
+### High Priority
+1. **DHT11 Conflict** - Cannot use both sensors simultaneously
+   - DHT11 device tree definition breaks BMP280 I2C
+   - Need to determine root cause
+   - Options: Fix conflict, drop DHT11, implement DHT11 as raw GPIO
+
+### Medium Priority
+2. **Repository Organization** - Code scattered across directories
+   - Firmware in `zephyrproject/applications` (not versioned)
+   - Scripts split between locations
+   - Need consolidation decision
+
+### Low Priority
+3. **Documentation** - Inline code comments sparse
+4. **Testing** - No automated tests
+5. **Error Handling** - Minimal error recovery
+
+---
+
+## 🎓 Lessons Learned
+
+### Technical
+1. **Device tree is powerful but complex**
+   - Enabling sensors in DT triggers automatic initialization
+   - Sometimes manual control is better
+   
+2. **I2C debugging requires patience**
+   - Simple scanner tool is invaluable
+   - Speed matters (Fast vs Standard mode)
+   
+3. **Sensor datasheets are essential**
+   - BMP280 datasheet has exact compensation formulas
+   - Can't rely on drivers being compatible
+   
+4. **Path handling on Windows is tricky**
+   - Spaces in paths break build tools
+   - 8.3 short paths are the workaround
+
+### Process
+1. **Start simple, add complexity gradually**
+   - Scanner first, then raw reads, then full sensor
+   
+2. **Git early, commit often**
+   - Should have committed working states
+   
+3. **Document as you go**
+   - Easier than reconstructing later
+   
+4. **Test each component separately**
+   - Saved time isolating BMP280 vs DHT11 issue
+
+---
+
+## 📝 Next Steps
+
+### Immediate (Session 9)
+- [ ] Decision: Repository reorganization vs continue as-is
+- [ ] Resolve DHT11 conflict OR decide to drop it
+- [ ] Test BMP280-only data collection (300 samples)
+
+### Short Term
+- [ ] Collect full dataset (5 minutes @ 1Hz)
+- [ ] Run Python analysis script
+- [ ] Generate plots and statistics
+- [ ] Document findings
+
+### Before Submission
+- [ ] Write technical report
+- [ ] Clean up code (comments, formatting)
+- [ ] Commit all code to Git
+- [ ] Test building from fresh checkout
+- [ ] Create submission package
+
+---
+
+## 🔗 References
+
+### Datasheets
+- [BMP280 Datasheet](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmp280-ds001.pdf)
+- [STM32F401RE Reference Manual](https://www.st.com/resource/en/reference_manual/dm00096844.pdf)
+- [Nucleo-F401RE User Manual](https://www.st.com/resource/en/user_manual/dm00105823.pdf)
+
+### Documentation
+- [Zephyr Documentation](https://docs.zephyrproject.org/)
+- [Zephyr Device Tree Guide](https://docs.zephyrproject.org/latest/build/dts/index.html)
+- [Zephyr I2C API](https://docs.zephyrproject.org/latest/hardware/peripherals/i2c.html)
+
+### Tools
+- [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html)
+- [GNU ARM Embedded Toolchain](https://developer.arm.com/downloads/-/gnu-rm)
+
+---
+
+**Last Updated:** November 8, 2025  
+**Next Review:** After DHT11 conflict resolution
