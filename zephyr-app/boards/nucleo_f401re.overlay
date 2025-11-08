@@ -1,50 +1,44 @@
 /*
  * Device tree overlay for STM32 Nucleo-F401RE
- * Configures I2C1 and sensor connections
+ * Arduino Sensor Kit configuration:
+ * - MMA7660FC Accelerometer (I2C, 0x4C)
+ * - BMP280 Pressure Sensor (I2C, 0x76)
+ * - DHT11 Temperature/Humidity (Digital pin D3 / PB3)
  */
 
+/* I2C1 configuration for accelerometer and pressure sensor */
 &i2c1 {
     status = "okay";
     clock-frequency = <I2C_BITRATE_STANDARD>; /* 100 kHz */
     
-    /* Example: ADXL345 Accelerometer at address 0x53 */
-    adxl345: adxl345@53 {
-        compatible = "adi,adxl345";
-        reg = <0x53>;
+    /* MMA7660FC 3-Axis Digital Accelerometer */
+    accel: mma7660@4c {
+        compatible = "fsl,mma7660";
+        reg = <0x4c>;
         status = "okay";
     };
     
-    /* Example: SHT31 Temperature/Humidity Sensor at address 0x44 */
-    sht3xd: sht3xd@44 {
-        compatible = "sensirion,sht3xd";
-        reg = <0x44>;
-        status = "okay";
-    };
-    
-    /* Example: BMP280 Pressure Sensor at address 0x76 */
-    bmp280: bmp280@76 {
+    /* BMP280 Barometric Pressure Sensor */
+    pressure: bmp280@76 {
         compatible = "bosch,bmp280";
         reg = <0x76>;
         status = "okay";
     };
 };
 
+/* DHT11 Temperature & Humidity Sensor on Digital Pin D3 (PB3) */
+/ {
+    dht11 {
+        compatible = "aosong,dht";
+        status = "okay";
+        dio-gpios = <&gpiob 3 GPIO_ACTIVE_HIGH>;
+        /* Note: DHT11 uses 1-wire protocol, not I2C */
+    };
+};
+
 /* 
- * Note: Adjust the sensor compatible strings and addresses 
- * based on your actual hardware:
- * 
- * Common Accelerometers:
- * - adi,adxl345 (0x53 or 0x1D)
- * - st,lis2dh (0x18 or 0x19)
- * - invensense,mpu6050 (0x68 or 0x69)
- * 
- * Common Temperature/Humidity:
- * - sensirion,sht3xd (0x44 or 0x45)
- * - ti,hdc1080 (0x40)
- * - silabs,si7021 (0x40)
- * 
- * Common Pressure:
- * - bosch,bmp280 (0x76 or 0x77)
- * - bosch,bmp388 (0x76 or 0x77)
- * - st,lps22hb (0x5C or 0x5D)
+ * Note: Compatible strings based on actual Arduino Sensor Kit hardware
+ * MMA7660FC: fsl,mma7660 - I2C address 0x4C
+ * BMP280: bosch,bmp280 - I2C address 0x76 (or 0x77)
+ * DHT11: aosong,dht - Digital pin PB3 (D3)
  */

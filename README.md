@@ -22,10 +22,10 @@
   - Native I2C driver support
   - POSIX-like API
 
-### Sensors (I2C Interface)
-- **Accelerometer** (e.g., ADXL345, MPU6050, LIS3DH)
-- **Temperature + Humidity Sensor** (e.g., SHT31, HDC1080, Si7021)
-- **Pressure Sensor** (e.g., BMP280, BMP388, LPS22HB)
+### Sensors
+- **Accelerometer:** MMA7660FC (I2C, 0x4C) - Grove 3-Axis Digital Accelerometer
+- **Temperature + Humidity:** DHT11 (Digital Pin D3) - Grove Temperature & Humidity Sensor
+- **Pressure:** BMP280 (I2C, 0x76) - Grove Barometric Pressure Sensor
 
 ### Software Tools
 - **Zephyr SDK** - Toolchain and build system
@@ -49,14 +49,15 @@
 ## Lab Project Requirements
 
 ### Hardware Connection:
-- Connect **three sensor chips** via I2C:
-  - Accelerometer
-  - Humidity + Temperature sensor
-  - Pressure sensor chip
-- Use **I2C serial bus** (I2C1 on Nucleo-F401RE)
-- Configure pins in device tree overlay:
-  - SCL: PB8 (Arduino D15)
-  - SDA: PB9 (Arduino D14)
+- Connect **three sensor modules:**
+  - **Accelerometer (MMA7660FC):** I2C1 bus
+  - **Pressure (BMP280):** I2C1 bus  
+  - **Temperature/Humidity (DHT11):** Digital pin D3 (PB3)
+- **I2C1 pins** on Nucleo-F401RE:
+  - SCL: PB8 (Arduino D15, CN9 pin 10)
+  - SDA: PB9 (Arduino D14, CN9 pin 9)
+  - Pull-up resistors: 4.7kΩ on SDA and SCL (usually built-in on Grove modules)
+- **Digital pin D3:** PB3 (CN9 pin 4) for DHT11
 
 ### Programming Requirements:
 - Develop Zephyr RTOS application to:
