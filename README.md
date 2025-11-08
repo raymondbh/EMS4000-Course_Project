@@ -8,54 +8,64 @@
 
 ## Hardware/Software Components
 
-### Arduino Sensor Kit
-- **Website:** https://sensorkit.arduino.cc/
+### Development Board
+- **STM32 Nucleo-64 F401RE**
+  - STM32F401RE microcontroller (ARM Cortex-M4, 84MHz)
+  - Arduino Uno compatible headers
+  - ST-LINK/V2-1 debugger/programmer
+  - USB connectivity
 
-#### Modules Included in the Kit:
-- LED
-- Button
-- Potentiometer
-- Buzzer
-- Light Sensor
-- Sound Sensor
-- Air Pressure Sensor
-- Temperature Sensor
-- Movement Sensor
-- OLED Screen
+### RTOS Platform
+- **Zephyr RTOS** (v3.x or later)
+  - Professional embedded RTOS
+  - Device tree based configuration
+  - Native I2C driver support
+  - POSIX-like API
 
-### Software
-- **Arduino IDE**
+### Sensors (I2C Interface)
+- **Accelerometer** (e.g., ADXL345, MPU6050, LIS3DH)
+- **Temperature + Humidity Sensor** (e.g., SHT31, HDC1080, Si7021)
+- **Pressure Sensor** (e.g., BMP280, BMP388, LPS22HB)
 
-### Training Resources
-Complete exercise lessons from:
-https://sensorkit.arduino.cc/sensorkit/module/getting-started/lesson/00-getting-started
+### Software Tools
+- **Zephyr SDK** - Toolchain and build system
+- **West** - Zephyr's meta-tool
+- **Python** - Data analysis and visualization
+- **Git** - Version control
 
 ---
 
 ## Scope of Work
 
 ### Setup Steps:
-1. Install the Arduino IDE for programming and connecting to the Arduino Board
-2. Install the Library for the Sensor Kit
-3. Follow the Lessons to learn basic programming and testing of different sensors in the Kit
+1. Install Zephyr SDK and dependencies
+2. Set up West workspace for project
+3. Configure device tree for Nucleo-F401RE with I2C sensors
+4. Implement sensor drivers using Zephyr I2C API
+5. Develop data acquisition application
 
 ---
 
 ## Lab Project Requirements
 
 ### Hardware Connection:
-- Connect **three sensor chips**:
+- Connect **three sensor chips** via I2C:
   - Accelerometer
   - Humidity + Temperature sensor
   - Pressure sensor chip
-- Use **I2C serial bus** connection for connecting all three sensors simultaneously
+- Use **I2C serial bus** (I2C1 on Nucleo-F401RE)
+- Configure pins in device tree overlay:
+  - SCL: PB8 (Arduino D15)
+  - SDA: PB9 (Arduino D14)
 
 ### Programming Requirements:
-- Write a program in Arduino IDE to:
+- Develop Zephyr RTOS application to:
+  - Initialize I2C bus and sensors
   - Read data from all three sensors **once per second**
-  - Send data to Serial port using Serial Print command
-- **Record the data for 5 minutes**
-- Save the Serial output into a text file, Excel file, or other analyzable format
+  - Send data to UART/USB console using printk() or printf()
+  - Use Zephyr threads and timers for periodic sampling
+- **Record the data for 5 minutes** (300 samples)
+- Save the console output to a text file for analysis
 
 ### Data Analysis:
 - Plot the data for each measurement value:
@@ -102,6 +112,12 @@ https://sensorkit.arduino.cc/sensorkit/module/getting-started/lesson/00-getting-
 
 ## Resources
 
-- Arduino Sensor Kit: https://sensorkit.arduino.cc/
-- Getting Started Lessons: https://sensorkit.arduino.cc/sensorkit/module/getting-started/lesson/00-getting-started
-- Sensor datasheets: Available on Canvas (Data sheet subfolder)
+### Documentation
+- **Zephyr Documentation:** https://docs.zephyrproject.org/
+- **STM32 Nucleo-64 F401RE:** https://www.st.com/en/evaluation-tools/nucleo-f401re.html
+- **Zephyr I2C API:** https://docs.zephyrproject.org/latest/hardware/peripherals/i2c.html
+- **Sensor datasheets:** Available on Canvas (Data sheet subfolder)
+
+### Getting Started
+- **Zephyr Getting Started Guide:** https://docs.zephyrproject.org/latest/develop/getting_started/
+- **West Workspace Setup:** https://docs.zephyrproject.org/latest/develop/west/index.html
