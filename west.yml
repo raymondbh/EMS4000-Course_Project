@@ -1,0 +1,21 @@
+# West manifest for EMS4000 MEMS Sensor Project
+# This file defines the Zephyr RTOS version and other dependencies
+
+manifest:
+  version: "0.13"
+
+  # Define where to find remote repositories
+  remotes:
+    - name: zephyrproject-rtos
+      url-base: https://github.com/zephyrproject-rtos
+
+  # Define which projects to fetch
+  projects:
+    - name: zephyr
+      remote: zephyrproject-rtos
+      revision: v4.2.0
+      import: true  # Import ALL modules from Zephyr's west.yml
+
+  # Define this repository as the manifest repository
+  self:
+    path: Project

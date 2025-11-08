@@ -1,4 +1,11 @@
-# Arduino
+# Zephyr workspace (managed by West)
+/zephyr/
+/modules/
+/tools/
+/bootloader/
+
+# Build artifacts
+/app/build/
 *.hex
 *.elf
 *.map
