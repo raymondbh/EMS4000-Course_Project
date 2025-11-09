@@ -1,6 +1,6 @@
 ﻿/*
  * Device tree overlay for STM32 Nucleo-F401RE
- * I2C only - testing BMP280 without DHT11
+ * BMP280 (I2C) only - DHT11 will be initialized manually
  */
 
 /* I2C1: PB8/PB9 (D15/D14 Arduino digital pins) */

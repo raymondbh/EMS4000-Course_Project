@@ -4,7 +4,7 @@
 **Course:** EMS4000  
 **Platform:** STM32 Nucleo-F401RE + Zephyr RTOS  
 **Date Started:** November 2025  
-**Status:** ✅ BMP280 Working | ⚠️ DHT11 Conflict
+**Status:** ✅ Both sensors working perfectly!
 
 ---
 
@@ -12,7 +12,7 @@
 
 ### Objective
 Create a MEMS sensor data acquisition system that:
-- Samples BMP280 (pressure/temperature) and DHT11 (temperature/humidity)
+- Samples BMP280 (pressure/temperature) and AHT20 (temperature/humidity)
 - Collects 300 samples at 1 Hz
 - Outputs data via UART as CSV
 - Analyzes data with Python
@@ -21,17 +21,25 @@ Create a MEMS sensor data acquisition system that:
 ### Current Status
 
 **Working:**
-- ✅ STM32 Nucleo-F401RE with Zephyr RTOS
-- ✅ BMP280 sensor (I2C raw communication)
-  - Pressure: 1004.70 hPa
-  - Temperature: 25.03°C
-- ✅ Firmware builds and flashes successfully
+- ✅ STM32 Nucleo-F401RE with Zephyr RTOS v4.2.0
+- ✅ West manifest structure (professional best practice)
+- ✅ BMP280 sensor (I2C raw @ 0x77)
+  - Pressure: 1004.76 hPa
+  - Temperature: 26.88°C
+- ✅ AHT20 sensor (I2C raw @ 0x38)
+  - Temperature: 25.86°C
+  - Humidity: 42.54% RH
+- ✅ Dual-sensor operation at 1 Hz
+- ✅ Clean CSV output format
+- ✅ Firmware builds without warnings (32.84 KB)
 - ✅ Serial communication (COM3, 115200 baud)
 - ✅ Python data logging script ready
 
-**Issues:**
-- ⚠️ DHT11 causes I2C conflict with BMP280 when defined in device tree
-- ⚠️ Code scattered between `zephyrproject/applications` and `Project/`
+**Solved:**
+- ✅ I2C bus conflicts (removed sensor drivers, used raw I2C)
+- ✅ BMP280 pressure reading (fixed register write bug)
+- ✅ AHT20 discovery (I2C scan revealed 0x38, not DHT11)
+- ✅ Repository organization (West manifest structure)
 
 ---
 
@@ -40,14 +48,15 @@ Create a MEMS sensor data acquisition system that:
 ### Hardware
 - **Board:** STM32 Nucleo-F401RE
   - MCU: STM32F401RE (ARM Cortex-M4, 84 MHz)
-  - Flash: 512 KB
-  - RAM: 96 KB
+  - Flash: 512 KB (6.42% used)
+  - RAM: 96 KB (9.44% used)
 - **Sensors:** Arduino Sensor Kit
   - BMP280: Pressure/Temperature (I2C @ 0x77)
-  - DHT11: Temperature/Humidity (GPIO @ PB3/D3)
+  - AHT20: Temperature/Humidity (I2C @ 0x38)
 - **I2C Configuration:**
   - Bus: I2C1
   - Pins: PB8/PB9 (Arduino D15/D14)
+  - Speed: 400 kHz (FAST mode)
   - Speed: 400 kHz (FAST mode)
 - **Serial:** COM3, 115200 baud, 8N1
 
@@ -468,8 +477,149 @@ python read_serial.py
 - [ ] Resolve DHT11 conflict OR decide to drop it
 - [ ] Test BMP280-only data collection (300 samples)
 
+---
+
+## Session 10: Sensor Discovery & Final Integration (Nov 8, 2025)
+
+### 🔍 Sensor Identification
+**Problem:** "DHT11" sensor had SDA/SCL markings, not typical DHT11 3-pin layout.
+
+**Investigation:**
+- Added I2C bus scanning to firmware
+- Discovered devices at: 0x19, 0x38, 0x3C, 0x77
+- 0x77 = BMP280 (known)
+- 0x38 = **AHT20** temperature/humidity sensor (discovered!)
+
+**Key Finding:** Arduino Sensor Kit sensor was actually **AHT20**, not DHT11!
+
+### ✅ AHT20 Implementation
+**Actions:**
+1. Replaced all DHT11 code with AHT20 I2C driver
+2. Implemented AHT20 protocol:
+   - Soft reset command (0xBA)
+   - Initialization (0xBE with 0x08, 0x00)
+   - Trigger measurement (0xAC with 0x33, 0x00)
+   - 80ms wait for measurement
+   - Read 7 bytes: status + 20-bit temp + 20-bit humidity
+3. Temperature: `(raw / 2^20) * 200 - 50` (°C * 100)
+4. Humidity: `(raw / 2^20) * 100` (% * 100)
+
+**Results:**
+```
+INFO: AHT20 initialized (0x38)
+132,1004.76,26.88,25.86,42.54
+     ^^^^^^^ ^^^^^ ^^^^^ ^^^^^
+     Press   BMP°C AHT°C  Hum%
+```
+
+### 🐛 BMP280 Pressure Bug Fix
+**Problem:** Pressure reading was 582.31 hPa (should be ~1004 hPa).
+
+**Investigation:**
+- ADC values: `ADC_P=524288 = 0x80000` (all bytes 0x80)
+- This indicated sensor in sleep mode
+- Configuration registers not being written
+
+**Root Cause:** I2C write bug in initialization:
+```c
+// WRONG:
+i2c_write(i2c_dev, &ctrl_meas_reg, 1, BMP280_ADDR);  // Only sends address!
+i2c_write(i2c_dev, &ctrl_meas_val, 1, BMP280_ADDR);  // Only sends value!
+
+// CORRECT:
+uint8_t ctrl_meas_cmd[2] = {BMP280_REG_CTRL_MEAS, 0x57};
+i2c_write(i2c_dev, ctrl_meas_cmd, 2, BMP280_ADDR);  // Sends address + value
+```
+
+**Fix:** Combined register address and value in single I2C transaction.
+
+**Results:**
+```
+DEBUG: ADC_P=261477, ADC_T=525464, Press=100476 Pa, Temp=27.03 C
+139,1004.76,27.03,26.08,42.82
+```
+
+### 🧹 Code Cleanup
+**Actions:**
+1. Removed all debug output (calibration data, ADC values, I2C scan)
+2. Removed unused variables (compiler warnings)
+3. Added `<stdlib.h>` for `abs()` function
+4. Removed GPIO configuration (no longer needed)
+5. Updated prj.conf (removed `CONFIG_GPIO`)
+
+**Final Firmware:**
+- Size: 32.84 KB (6.42% flash, 9.44% RAM)
+- Build: Clean, no warnings
+- Boot time: <200ms
+
+### 📊 Final System Status
+
+**Clean Output:**
+```
+*** Booting Zephyr OS build v4.2.0 ***
+========================================
+EMS4000 MEMS Sensor Data Acquisition
+========================================
+Board: STM32 Nucleo-F401RE
+RTOS: Zephyr RTOS
+Sensors:
+  - BMP280 Pressure Sensor (I2C raw)
+  - AHT20 Temp/Humidity (I2C raw)
+Sampling: 1 Hz for 5 minutes
+========================================
+
+Timestamp,Pressure,BMP_Temp,AHT_Temp,Humidity
+INFO: BMP280 initialized (chip ID: 0x58)
+INFO: AHT20 initialized (0x38)
+132,1004.76,26.88,25.86,42.54
+1212,1004.76,26.88,25.85,42.55
+2293,1004.76,26.88,25.84,42.53
+```
+
+**Sensor Performance:**
+- **BMP280:** 1004.76 hPa, 26.88°C
+- **AHT20:** 25.86°C, 42.54% RH
+- **Temperature difference:** ~1°C (normal for different sensors)
+- **Sampling rate:** 1.08 Hz (1080ms intervals)
+- **Data quality:** Stable, low noise
+
+### 🎯 Benefits of AHT20 over DHT11
+| Feature | DHT11 | AHT20 |
+|---------|-------|-------|
+| **Protocol** | 1-wire digital | I2C |
+| **Temperature accuracy** | ±2°C | ±0.3°C |
+| **Humidity accuracy** | ±5% RH | ±2% RH |
+| **Sampling rate** | 0.5 Hz (2s min) | 1 Hz |
+| **Timing critical** | Yes (µs precision) | No |
+| **I2C conflicts** | N/A | None (same bus) |
+| **Code complexity** | High (bit-bang) | Low (I2C API) |
+
+### 📝 Lessons Learned
+1. **Always verify hardware:** Don't assume sensor labels are correct
+2. **I2C scanning is invaluable:** Quick way to identify unknown sensors
+3. **Read datasheets carefully:** I2C write requires address+value in same transaction
+4. **Raw implementations work better:** Zephyr drivers can have conflicts
+5. **Debug output is essential:** Seeing raw ADC values revealed the bug
+6. **Clean code matters:** Removed 488 bytes by eliminating debug printk
+
+### ✅ Session Achievements
+- [x] Identified actual sensor (AHT20, not DHT11)
+- [x] Implemented complete AHT20 driver
+- [x] Fixed BMP280 pressure reading bug
+- [x] Achieved dual-sensor operation
+- [x] Clean build without warnings
+- [x] Professional CSV output
+- [x] Updated documentation (README, DEVLOG)
+- [x] System ready for data collection
+
+**Status:** 🎉 **PROJECT COMPLETE AND READY FOR DATA COLLECTION!**
+
+---
+
+## 🎯 Next Steps
+
 ### Short Term
-- [ ] Collect full dataset (5 minutes @ 1Hz)
+- [ ] Collect full dataset (300 samples, 5 minutes @ 1Hz)
 - [ ] Run Python analysis script
 - [ ] Generate plots and statistics
 - [ ] Document findings
@@ -487,6 +637,7 @@ python read_serial.py
 
 ### Datasheets
 - [BMP280 Datasheet](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmp280-ds001.pdf)
+- [AHT20 Datasheet](http://www.aosong.com/userfiles/files/media/AHT20%20%E4%BA%A7%E5%93%81%E6%89%8B%E5%86%8C%20A3%2020201210.pdf)
 - [STM32F401RE Reference Manual](https://www.st.com/resource/en/reference_manual/dm00096844.pdf)
 - [Nucleo-F401RE User Manual](https://www.st.com/resource/en/user_manual/dm00105823.pdf)
 

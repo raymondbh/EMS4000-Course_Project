@@ -9,13 +9,23 @@
 
 ## 📋 Project Overview
 
-This project implements a MEMS sensor data acquisition system:
-- **Objective:** Sample BMP280 sensor data (pressure/temperature)
+This project implements a dual-sensor MEMS data acquisition system:
+- **Sensors:** BMP280 (pressure/temperature) + AHT20 (temperature/humidity)
 - **Collection:** 300 samples @ 1 Hz → CSV format
 - **Analysis:** Statistical analysis and visualization with Python
 - **Documentation:** Technical report following best practices
 
-**Current Status:** ✅ Professional West manifest structure implemented, BMP280 functional
+**Current Status:** ✅ Both sensors working perfectly with raw I2C implementation
+
+---
+
+## 🔧 Hardware
+
+- **MCU:** STM32 Nucleo-F401RE (ARM Cortex-M4 @ 84 MHz)
+- **Sensor 1:** BMP280 - Barometric pressure & temperature (I2C @ 0x77)
+- **Sensor 2:** AHT20 - Temperature & humidity (I2C @ 0x38)
+- **Interface:** I2C1 bus @ 400 kHz (PB8/PB9)
+- **Communication:** UART @ 115200 baud (Serial over USB)
 
 ---
 
@@ -43,12 +53,111 @@ cd app
 west build -b nucleo_f401re
 west flash
 
-# 4. Collect data
+# 4. Collect data (300 samples, 5 minutes)
 cd ..\scripts
-python read_serial.py
+python read_serial.py --port COM3 --baud 115200 --output ../data/sensor_data.csv
 ```
 
 See **[DEVLOG.md](DEVLOG.md)** for complete development history.
+
+---
+
+## 📊 Data Output
+
+### CSV Format
+```
+Timestamp,Pressure,BMP_Temp,AHT_Temp,Humidity
+132,1004.76,26.88,25.86,42.54
+1212,1004.76,26.88,25.85,42.55
+2293,1004.76,26.88,25.84,42.53
+```
+
+**Fields:**
+- `Timestamp`: Milliseconds since boot
+- `Pressure`: Atmospheric pressure (hPa)
+- `BMP_Temp`: BMP280 temperature (°C)
+- `AHT_Temp`: AHT20 temperature (°C)
+- `Humidity`: Relative humidity (%)
+
+### Analysis
+```powershell
+cd analysis
+python analyze_data.py
+```
+
+Generates:
+- Statistical summary (mean, std, min, max)
+- Time series plots
+- Distribution histograms
+- Data quality report
+
+---
+
+## 🏗️ Project Structure
+
+```
+Project/
+├── west.yml                 # West manifest (Zephyr v4.2.0)
+├── setup_env.ps1           # Environment setup script
+├── DEVLOG.md               # Development history
+├── README.md               # This file
+├── app/                    # Firmware application
+│   ├── src/
+│   │   └── main.c         # Main application (raw I2C implementation)
+│   ├── boards/
+│   │   └── nucleo_f401re.overlay  # Device tree overlay
+│   ├── prj.conf           # Kconfig configuration
+│   └── CMakeLists.txt
+├── scripts/
+│   └── read_serial.py     # Serial data logger
+├── analysis/
+│   └── analyze_data.py    # Statistical analysis
+└── data/
+    └── sensor_data.csv    # Collected data
+```
+
+---
+
+## 🔬 Technical Implementation
+
+### Sensor Initialization
+Both sensors use **raw I2C** implementation (no Zephyr drivers):
+
+**BMP280** (Bosch BME280 family):
+- Chip ID: 0x58
+- Reads 24-byte calibration from EEPROM (0x88-0x9F)
+- Applies Bosch compensation algorithms for pressure/temperature
+- Configuration: Normal mode, temp oversampling x2, pressure x16
+
+**AHT20** (Aosong):
+- I2C address: 0x38
+- Soft reset + calibration initialization
+- Trigger measurement: 80ms wait time
+- 20-bit ADC for both temperature and humidity
+- Temperature range: -40 to +85°C (±0.3°C)
+- Humidity range: 0-100% RH (±2%)
+
+### Why Raw I2C?
+- **Zephyr DHT driver issue:** Uses `CONFIG_DHT_LOCK_IRQS` which breaks I2C bus
+- **No native AHT20 driver:** Not in Zephyr v4.2.0
+- **BMP280 vs BME280:** Zephyr driver expects chip ID 0x60, BMP280 has 0x58
+- **Solution:** Direct I2C register access provides full control and avoids conflicts
+
+---
+
+## 📚 Original Lab Requirements
+
+### Sensors (as specified):
+- **Accelerometer:** MMA7660FC (I2C, 0x4C)
+- **Temperature + Humidity:** DHT11 (Digital Pin D3)
+- **Pressure:** BMP280 (I2C, 0x76)
+
+### Actual Implementation:
+- ~~**Accelerometer:** Not used~~ (focus on pressure/humidity)
+- **Temperature + Humidity:** **AHT20** (I2C, 0x38) - discovered via I2C scan
+- **Pressure + Temperature:** **BMP280** (I2C, 0x77)
+
+**Note:** The Arduino Sensor Kit sensor labeled for digital connection turned out to be an I2C AHT20, not a DHT11. This was discovered through I2C bus scanning and is actually superior (better accuracy, I2C protocol, no timing issues).
 
 ---
 

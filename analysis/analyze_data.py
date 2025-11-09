@@ -6,6 +6,7 @@ Analyzes CSV data from sensor acquisition and generates plots and statistics
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+from scipy import stats
 from pathlib import Path
 
 class SensorDataAnalyzer:
@@ -145,33 +146,38 @@ class SensorDataAnalyzer:
         for column in numeric_columns:
             values = self.data[column].dropna()
             
-            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
+            # Create single plot with histogram + PDF overlay
+            fig, ax = plt.subplots(figsize=(8, 6))
             
-            # Histogram
-            ax1.hist(values, bins=30, alpha=0.7, color='skyblue', edgecolor='black')
-            ax1.axvline(values.mean(), color='red', linestyle='--', 
-                       label=f'Mean: {values.mean():.4f}')
-            ax1.set_xlabel(column)
-            ax1.set_ylabel('Frequency')
-            ax1.set_title(f'{column} - Histogram')
-            ax1.legend()
-            ax1.grid(True, alpha=0.3)
+            # Plot histogram with density normalization
+            n, bins, patches = ax.hist(values, bins=30, density=True, alpha=0.6, 
+                                       color='skyblue', edgecolor='black', 
+                                       label='Histogram (normalized)')
             
-            # PDF (kernel density estimation)
-            ax2.hist(values, bins=30, density=True, alpha=0.7, 
-                    color='lightgreen', edgecolor='black', label='Histogram (normalized)')
-            values.plot.kde(ax=ax2, color='darkgreen', linewidth=2, label='KDE')
-            ax2.axvline(values.mean(), color='red', linestyle='--', 
-                       label=f'Mean: {values.mean():.4f}')
-            ax2.set_xlabel(column)
-            ax2.set_ylabel('Probability Density')
-            ax2.set_title(f'{column} - Probability Density Function')
-            ax2.legend()
-            ax2.grid(True, alpha=0.3)
+            # Plot KDE (Kernel Density Estimation) as PDF
+            kde = stats.gaussian_kde(values)
+            x_range = np.linspace(values.min(), values.max(), 200)
+            ax.plot(x_range, kde(x_range), 'r-', linewidth=2.5, label='PDF (KDE)')
+            
+            # Add mean line
+            mean_val = values.mean()
+            ax.axvline(mean_val, color='darkred', linestyle='--', linewidth=2, 
+                      label=f'Mean: {mean_val:.4f}')
+            
+            # Add std dev shading
+            std_val = values.std()
+            ax.axvspan(mean_val - std_val, mean_val + std_val, 
+                      alpha=0.2, color='yellow', label=f'±1σ: {std_val:.4f}')
+            
+            ax.set_xlabel(column, fontsize=12)
+            ax.set_ylabel('Probability Density', fontsize=12)
+            ax.set_title(f'{column} Distribution', fontsize=14, fontweight='bold')
+            ax.legend(loc='best', fontsize=10)
+            ax.grid(True, alpha=0.3)
             
             plt.tight_layout()
             safe_name = column.replace('/', '_').replace(' ', '_')
-            plt.savefig(f'{output_dir}/{safe_name}_histogram.png', dpi=300)
+            plt.savefig(f'{output_dir}/{safe_name}_histogram.png', dpi=300, bbox_inches='tight')
             print(f"Saved: {output_dir}/{safe_name}_histogram.png")
             plt.close()
     
