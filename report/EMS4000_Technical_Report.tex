@@ -10,10 +10,19 @@
 \usepackage{textcomp}
 \usepackage{xcolor}
 \usepackage{booktabs}
-\usepackage{url}
+\usepackage{hyperref}
 \usepackage{listings}
 \usepackage{subcaption}
 \usepackage{siunitx}
+
+% Hyperref configuration for proper URL handling
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=blue,
+    urlcolor=blue,
+    breaklinks=true
+}
 
 % Listings setup for code
 \lstset{
@@ -86,22 +95,22 @@ This decision allowed for deeper investigation into I2C communication protocols,
 
 \subsection{System Requirements}
 \begin{itemize}
-    \item Hardware: STM32 Nucleo-F401RE development board
-    \item RTOS: Zephyr RTOS v4.2.0
-    \item Sensors: BMP280 (pressure), AHT20 (temperature/humidity)
-    \item Communication: I2C protocol at 400 kHz
+    \item Hardware: STM32 Nucleo-F401RE development board~\cite{nucleo}
+    \item RTOS: Zephyr RTOS v4.2.0~\cite{zephyr}
+    \item Sensors: BMP280 (pressure)~\cite{bmp280}, AHT20 (temperature/humidity)~\cite{aht20}
+    \item Communication: I2C protocol at 400 kHz~\cite{i2c_spec}
     \item Output: CSV format via UART at 115200 baud
 \end{itemize}
 
 \section{Hardware Architecture}
 
 \subsection{Microcontroller Platform}
-The STM32 Nucleo-F401RE features an ARM Cortex-M4 processor running at 84 MHz with 512 KB Flash memory and 96 KB RAM. This platform provides sufficient computational resources and peripheral interfaces for real-time sensor data acquisition.
+The STM32 Nucleo-F401RE features an ARM Cortex-M4 processor running at 84 MHz with 512 KB Flash memory and 96 KB RAM~\cite{stm32f401}. This platform provides sufficient computational resources and peripheral interfaces for real-time sensor data acquisition.
 
 \subsection{Sensor Selection}
 
 \subsubsection{BMP280 Barometric Pressure Sensor}
-The BMP280 is a digital pressure sensor with the following specifications:
+The BMP280 is a digital pressure sensor with the following specifications~\cite{bmp280}:
 \begin{itemize}
     \item Pressure range: 300-1100 hPa
     \item Pressure accuracy: ±1 hPa
@@ -111,7 +120,7 @@ The BMP280 is a digital pressure sensor with the following specifications:
 \end{itemize}
 
 \subsubsection{AHT20 Temperature and Humidity Sensor}
-The AHT20 is a high-precision temperature and humidity sensor:
+The AHT20 is a high-precision temperature and humidity sensor~\cite{aht20}:
 \begin{itemize}
     \item Temperature range: -40 to +85°C
     \item Temperature accuracy: ±0.3°C
@@ -127,7 +136,7 @@ Both sensors are connected to the I2C1 peripheral on pins PB8 (SCL) and PB9 (SDA
 \section{Software Architecture}
 
 \subsection{Zephyr RTOS Integration}
-The project utilizes Zephyr RTOS v4.2.0 with a West manifest workspace structure. This approach provides:
+The project utilizes Zephyr RTOS v4.2.0 with a West manifest workspace structure~\cite{west}. This approach provides:
 \begin{itemize}
     \item Version-locked dependencies
     \item Reproducible builds
@@ -143,10 +152,10 @@ Initial attempts to use Zephyr's native sensor drivers revealed compatibility is
     \item No native AHT20 driver available in Zephyr v4.2.0
 \end{itemize}
 
-To overcome these limitations, raw I2C communication was implemented using Zephyr's I2C API, providing direct register-level access to both sensors.
+To overcome these limitations, raw I2C communication was implemented using Zephyr's I2C API~\cite{zephyr_i2c}, providing direct register-level access to both sensors.
 
 \subsection{BMP280 Implementation}
-The BMP280 implementation includes:
+The BMP280 implementation follows the datasheet specifications~\cite{bmp280}, including:
 \begin{itemize}
     \item Calibration data reading from EEPROM (24 bytes, 0x88-0x9F)
     \item Bosch compensation algorithms for temperature and pressure
@@ -155,7 +164,7 @@ The BMP280 implementation includes:
 \end{itemize}
 
 \subsection{AHT20 Implementation}
-The AHT20 driver implements the following sequence:
+The AHT20 driver implements the manufacturer-specified sequence~\cite{aht20}:
 \begin{enumerate}
     \item Soft reset command (0xBA)
     \item Initialization sequence (0xBE, 0x08, 0x00)
@@ -245,55 +254,97 @@ The AHT20 humidity measurements averaged 43.55 ± 0.27\% RH, demonstrating:
 
 \section{Results and Discussion}
 
-\subsection{Time Series Analysis}
-Figure~\ref{fig:timeseries} shows the temporal evolution of pressure and humidity measurements.
+The system successfully acquired 654 samples over an 11-minute measurement period at 1 Hz sampling rate. Analysis of the collected data reveals distinct characteristics for each sensor type, with pressure showing purely random noise behavior, while temperature and humidity exhibit systematic drift due to environmental equilibration.
 
+\subsection{Pressure Measurements (BMP280)}
+
+\subsubsection{Statistical Summary}
+Pressure measurements averaged 1004.72 ± 0.025 hPa with minimal drift over the measurement period. The standard deviation of 0.025 hPa represents 40$\times$ better precision than the BMP280's $\pm$1.0 hPa specification, demonstrating exceptional stability under laboratory conditions.
+
+\subsubsection{Time Series Analysis}
 \begin{figure}[htbp]
 \centerline{\includegraphics[width=0.48\textwidth]{figures/pressure_timeseries.png}}
-\caption{Pressure time series showing high stability over 11-minute measurement period.}
+\caption{Pressure time series showing high stability over 11-minute measurement period with no systematic trends or discontinuities. High-frequency noise is well below sensor specifications.}
 \label{fig:timeseries}
 \end{figure}
 
-The pressure time series reveals:
+Figure~\ref{fig:timeseries} demonstrates:
 \begin{itemize}
     \item Minimal drift over the measurement period
     \item No systematic trends or discontinuities
     \item High-frequency noise well below sensor specifications
+    \item Atmospheric pressure stability over short timescales (11 minutes)
 \end{itemize}
 
-\subsection{Distribution Analysis}
-Histogram analysis of all measured parameters revealed approximately Gaussian distributions centered at their respective mean values, as shown in Figures~\ref{fig:pressure_hist} and~\ref{fig:temp_hist}.
-
+\subsubsection{Distribution Analysis}
 \begin{figure}[htbp]
 \centerline{\includegraphics[width=0.48\textwidth]{figures/Pressure_histogram.png}}
 \caption{Pressure measurement distribution showing excellent concentration around mean value. The histogram (blue bars) and probability density function (red curve) demonstrate minimal noise. Yellow shading indicates $\pm1\sigma$ range (0.025 hPa), representing 40$\times$ better performance than datasheet specification.}
 \label{fig:pressure_hist}
 \end{figure}
 
+The pressure measurements exhibit excellent Gaussian characteristics (Figure~\ref{fig:pressure_hist}), with tight clustering around the mean. This indicates that random measurement noise dominates over environmental variations, as expected for barometric pressure over short timescales. All measurements fall within $\pm$0.14 hPa (3$\sigma$), well within BMP280's $\pm$1 hPa specification. This exceptional stability makes the system suitable for high-precision applications such as altitude measurement or weather prediction.
+
+\subsection{Temperature Measurements}
+
+\subsubsection{Statistical Summary}
+Temperature measurements from both sensors showed excellent precision:
+\begin{itemize}
+    \item \textbf{BMP280:} 26.56 ± 0.082$^\circ$C (12$\times$ better than $\pm$1$^\circ$C spec)
+    \item \textbf{AHT20:} 25.53 ± 0.055$^\circ$C (5.5$\times$ better than $\pm$0.3$^\circ$C spec)
+\end{itemize}
+
+The 1.03$^\circ$C offset between sensors is attributed to:
+\begin{enumerate}
+    \item Physical separation on the breadboard
+    \item Self-heating effects from adjacent components
+    \item Calibration differences between manufacturers
+\end{enumerate}
+
+The AHT20 showed lower noise, consistent with its superior temperature accuracy specification.
+
+\subsubsection{Time Series and Thermal Drift Analysis}
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.48\textwidth]{figures/temperature_timeseries.png}}
+\caption{Temperature time series showing thermal drift. Top: BMP280 exhibits linear cooling trend of $-0.024^\circ$C/min. Bottom: AHT20 shows $-0.015^\circ$C/min cooling. Both sensors demonstrate thermal drift as the system approaches room temperature equilibrium, explaining the non-Gaussian distributions observed in histogram analysis.}
+\label{fig:temp_analysis}
+\end{figure}
+
+Figure~\ref{fig:temp_analysis} reveals significant thermal drift in both temperature sensors during the 11-minute measurement period. Both sensors exhibit linear cooling trends (BMP280: $-0.024^\circ$C/min, AHT20: $-0.015^\circ$C/min) as the system cools toward room temperature equilibrium. The 11-minute sampling duration is insufficient to reach thermal equilibrium, resulting in systematic drift rather than pure random noise.
+
+\subsubsection{Distribution Analysis}
 \begin{figure}[htbp]
 \centerline{\includegraphics[width=0.48\textwidth]{figures/BMP_Temp_histogram.png}}
-\caption{BMP280 temperature distribution showing normal distribution with mean 26.56$^\circ$C and standard deviation 0.082$^\circ$C, demonstrating 12$\times$ better precision than $\pm1^\circ$C datasheet specification.}
+\caption{BMP280 temperature distribution showing mean 26.56$^\circ$C and standard deviation 0.082$^\circ$C, demonstrating 12$\times$ better precision than $\pm1^\circ$C datasheet specification.}
 \label{fig:temp_hist}
 \end{figure}
 
-The histogram analysis reveals:
-\begin{itemize}
-    \item \textbf{Pressure Distribution:} The pressure measurements exhibit excellent Gaussian characteristics, with tight clustering around the mean. This indicates that random measurement noise dominates over environmental variations, as expected for barometric pressure over short timescales (11 minutes).
-    
-    \item \textbf{Temperature Distributions:} Temperature histograms show broader, less perfectly Gaussian distributions compared to pressure. This is attributed to slow thermal drift during the measurement period rather than sensor noise. The 11-minute sampling duration is insufficient to capture full thermal equilibrium cycles, resulting in distributions that reflect thermal trends rather than pure random noise.
-    
-    \item \textbf{Humidity Distribution:} Shows intermediate characteristics between pressure and temperature, with some drift visible but still maintaining reasonable Gaussian shape.
-    
-    \item \textbf{Measurement Duration Considerations:} The relatively short 11-minute sampling period captures:
-    \begin{itemize}
-        \item \emph{Pressure}: Primarily random noise (atmospheric pressure changes slowly)
-        \item \emph{Temperature}: Thermal drift plus sensor noise (room temperature evolving)
-        \item \emph{Humidity}: Both environmental drift and sensor noise
-    \end{itemize}
-    Longer measurement periods (hours to days) would be required to separate random sensor noise from environmental variations for temperature and humidity.
-    
-    \item \textbf{Tight Clustering:} Despite drift effects, all measurements show exceptional clustering---pressure within $\pm$0.14 hPa (3$\sigma$), well within BMP280's $\pm$1 hPa specification
-\end{itemize}
+Temperature histograms (Figure~\ref{fig:temp_hist}) show broader, less perfectly Gaussian distributions compared to pressure. This is attributed to systematic thermal drift during the measurement period rather than sensor noise. Statistical testing (Shapiro-Wilk normality test, p $<$ 0.001) confirms non-Gaussian behavior, consistent with the presence of thermal drift observed in the time series analysis.
+
+\subsection{Humidity Measurements (AHT20)}
+
+\subsubsection{Statistical Summary}
+The AHT20 humidity measurements averaged 43.55 ± 0.27\% RH, demonstrating 7.4$\times$ better precision than the $\pm$2\% RH specification. Despite excellent precision, the measurements exhibit systematic drift due to temperature-humidity coupling effects.
+
+\subsubsection{Time Series Analysis}
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.48\textwidth]{figures/humidity_timeseries.png}}
+\caption{Humidity time series showing gradual increase of +0.071\% RH/min over the measurement period. The rising humidity is strongly anti-correlated with falling temperature (correlation coefficient $-0.89$), consistent with the physics of relative humidity: as air cools at approximately constant absolute humidity, relative humidity increases.}
+\label{fig:humidity_analysis}
+\end{figure}
+
+Figure~\ref{fig:humidity_analysis} reveals a gradual increase of +0.071\% RH/min. This rising trend is strongly anti-correlated with the falling temperature (correlation coefficient $-0.89$), which is physically expected: as air temperature decreases at approximately constant absolute humidity, the saturation vapor pressure decreases, causing relative humidity to increase. The observed 0.8\% RH increase for 0.26$^\circ$C cooling is slightly less than the theoretical ~1.6\% RH expected for constant absolute humidity, suggesting the room may be slowly drying during the measurement period.
+
+\subsubsection{Distribution Analysis}
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.48\textwidth]{figures/Humidity_histogram.png}}
+\caption{AHT20 humidity distribution with mean 43.55\% RH and standard deviation 0.27\% RH, demonstrating 7.4$\times$ better precision than $\pm2$\% RH datasheet specification.}
+\label{fig:humidity_hist}
+\end{figure}
+
+The AHT20 humidity measurements exhibit non-Gaussian characteristics (Shapiro-Wilk test, p $<$ 0.001), as shown in Figure~\ref{fig:humidity_hist}. The distribution reflects the combined effects of sensor noise and systematic drift driven by temperature-humidity coupling. Despite this drift, all measurements fall within $\pm$0.81\% RH (3$\sigma$), well within the $\pm$2\% RH specification.
+
+\subsection{Comparative Performance Analysis}
 
 \subsubsection{Performance vs. Datasheet Specifications}
 Table~\ref{tab:specs_comparison} compares measured performance against manufacturer specifications.
@@ -324,7 +375,15 @@ The measured standard deviations are significantly lower than the specified accu
     \item \textbf{Appropriate Sampling:} 1 Hz sampling rate allows sensors to settle between readings, reducing transient effects
 \end{enumerate}
 
-The pressure sensor's performance is particularly noteworthy, achieving 0.025 hPa standard deviation---40 times better than the $\pm$1 hPa specification. This exceptional stability is visible in the histogram (Figure~\ref{fig:pressure_hist}), showing a narrow, symmetric distribution ideal for high-precision applications such as altitude measurement or weather prediction.
+\subsubsection{Measurement Duration Considerations}
+The relatively short 11-minute sampling period captures different phenomena for each sensor type:
+\begin{itemize}
+    \item \emph{Pressure}: Primarily random noise (atmospheric pressure changes slowly over short timescales)
+    \item \emph{Temperature}: Systematic cooling drift as system equilibrates toward room temperature
+    \item \emph{Humidity}: Systematic rising drift, primarily driven by temperature-RH coupling (cooling increases RH at constant absolute humidity)
+\end{itemize}
+
+The strong anti-correlation between temperature and humidity ($-0.89$) confirms that relative humidity drift is dominated by the temperature effect rather than independent humidity changes. Longer measurement periods (hours to days) would be required to separate random sensor noise from environmental variations and achieve true thermal/humidity equilibrium.
 
 \subsection{System Performance}
 The implemented system achieved:
@@ -390,7 +449,31 @@ The author would like to thank Professor Muhammad Nadeem Akram for his guidance 
 
 % References section
 \begin{thebibliography}{00}
-\bibitem{placeholder} References to be added based on course requirements and cited sources.
+
+\bibitem{bmp280}
+Bosch Sensortec, ``BMP280 Digital Pressure Sensor Datasheet,'' BST-BMP280-DS001-19, Rev. 1.19, May 2018. [Online]. Available: \url{https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmp280-ds001.pdf}
+
+\bibitem{aht20}
+Aosong Electronics, ``AHT20 Integrated Temperature and Humidity Sensor Datasheet,'' 2020. [Online]. Available: \url{http://www.aosong.com/userfiles/files/media/AHT20\%20Product\%20Manual.pdf}
+
+\bibitem{nucleo}
+STMicroelectronics, ``STM32 Nucleo-64 Board User Manual,'' UM1724, Rev. 16, 2021. [Online]. Available: \url{https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf}
+
+\bibitem{stm32f401}
+STMicroelectronics, ``STM32F401xD/xE Reference Manual,'' RM0368, Rev. 5, 2021. [Online]. Available: \url{https://www.st.com/resource/en/reference_manual/dm00096844-stm32f401xbc-and-stm32f401xde-advanced-armbased-32bit-mcus-stmicroelectronics.pdf}
+
+\bibitem{zephyr}
+The Zephyr Project, ``Zephyr RTOS Documentation,'' Version 4.2.0, 2024. [Online]. Available: \url{https://docs.zephyrproject.org/}
+
+\bibitem{zephyr_i2c}
+The Zephyr Project, ``I2C API Documentation,'' Zephyr RTOS, 2024. [Online]. Available: \url{https://docs.zephyrproject.org/latest/hardware/peripherals/i2c.html}
+
+\bibitem{i2c_spec}
+NXP Semiconductors, ``I2C-bus Specification and User Manual,'' UM10204, Rev. 7.0, Oct. 2021. [Online]. Available: \url{https://www.nxp.com/docs/en/user-guide/UM10204.pdf}
+
+\bibitem{west}
+The Zephyr Project, ``West (Zephyr's Meta-Tool),'' 2024. [Online]. Available: \url{https://docs.zephyrproject.org/latest/develop/west/index.html}
+
 \end{thebibliography}
 
 \end{document}
