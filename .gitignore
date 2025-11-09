@@ -68,6 +68,19 @@ desktop.ini
 *.toc
 *.lof
 *.lot
+*.nav
+*.snm
+*.vrb
+*.dvi
+*.ps
+*.bcf
+*.run.xml
+*.idx
+*.ilg
+*.ind
+
+# PDF files (add manually with git add -f when final)
+*.pdf
 
 # Keep data folder structure but ignore large data files if needed
 # data/*.csv

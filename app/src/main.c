@@ -1,10 +1,10 @@
 ﻿/*
  * EMS4000 MEMS Sensor Data Acquisition
- * Hybrid approach: BMP280 via raw I2C + DHT11 via sensor driver
+ * Raw I2C approach: BMP280 + AHT20
  *
  * Sensors:
  * - BMP280 Pressure Sensor (I2C raw, 0x77) - Pressure & Temperature
- * - DHT11 Temperature/Humidity (Sensor driver, pin PB3)
+ * - AHT20 Temperature/Humidity (I2C raw, 0x38)
  *
  * Samples at 1 Hz for 5 minutes (300 samples)
  * Outputs CSV format to UART console
@@ -12,13 +12,20 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
-#include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/i2c.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 /* Device nodes */
 #define I2C1_NODE DT_NODELABEL(i2c1)
-#define DHT11_NODE DT_NODELABEL(dht11)
+
+/* AHT20 Configuration */
+#define AHT20_ADDR 0x38
+#define AHT20_CMD_INIT       0xBE  /* Initialization command */
+#define AHT20_CMD_TRIGGER    0xAC  /* Trigger measurement */
+#define AHT20_CMD_SOFTRESET  0xBA  /* Soft reset */
+#define AHT20_STATUS_BUSY    0x80  /* Busy bit in status byte */
+#define AHT20_STATUS_CALIBRATED 0x08  /* Calibration bit */
 
 /* BMP280 Configuration */
 #define BMP280_ADDR 0x77
@@ -30,7 +37,6 @@
 
 /* Sampling configuration */
 #define SAMPLE_INTERVAL_MS 1000
-#define TOTAL_SAMPLES 300
 
 /* BMP280 calibration data */
 struct bmp280_calib {
@@ -136,29 +142,90 @@ static int read_bmp280(const struct device *i2c_dev, int32_t *pressure, int32_t 
     return 0;
 }
 
-/* Read DHT11 data */
-static int read_dht11(const struct device *dev, int32_t *temp, int32_t *humidity)
+/* AHT20 Initialization */
+static int aht20_init(const struct device *i2c_dev)
 {
-    struct sensor_value temp_val, hum_val;
+    uint8_t cmd[3];
     int ret;
 
-    ret = sensor_sample_fetch(dev);
+    /* Soft reset */
+    cmd[0] = AHT20_CMD_SOFTRESET;
+    ret = i2c_write(i2c_dev, cmd, 1, AHT20_ADDR);
+    if (ret < 0) {
+        return ret;
+    }
+    k_msleep(20);  /* Wait for reset */
+
+    /* Initialize sensor */
+    cmd[0] = AHT20_CMD_INIT;
+    cmd[1] = 0x08;  /* Calibration enable */
+    cmd[2] = 0x00;
+    ret = i2c_write(i2c_dev, cmd, 3, AHT20_ADDR);
+    if (ret < 0) {
+        return ret;
+    }
+    k_msleep(10);  /* Wait for initialization */
+
+    /* Read status to verify calibration */
+    uint8_t status;
+    ret = i2c_read(i2c_dev, &status, 1, AHT20_ADDR);
     if (ret < 0) {
         return ret;
     }
 
-    ret = sensor_channel_get(dev, SENSOR_CHAN_AMBIENT_TEMP, &temp_val);
+    if (!(status & AHT20_STATUS_CALIBRATED)) {
+        printk("WARNING: AHT20 not calibrated (status=0x%02X)\n", status);
+        return -EIO;
+    }
+
+    return 0;
+}
+
+/* Read AHT20 temperature and humidity */
+static int read_aht20(const struct device *i2c_dev, int32_t *temp, int32_t *humidity)
+{
+    uint8_t cmd[3];
+    uint8_t data[7];
+    int ret;
+    uint32_t raw_temp, raw_hum;
+
+    /* Trigger measurement */
+    cmd[0] = AHT20_CMD_TRIGGER;
+    cmd[1] = 0x33;  /* Data acquisition parameters */
+    cmd[2] = 0x00;
+    ret = i2c_write(i2c_dev, cmd, 3, AHT20_ADDR);
     if (ret < 0) {
         return ret;
     }
 
-    ret = sensor_channel_get(dev, SENSOR_CHAN_HUMIDITY, &hum_val);
+    /* Wait for measurement (max 80ms) */
+    k_msleep(80);
+
+    /* Read status + data (7 bytes total) */
+    ret = i2c_read(i2c_dev, data, 7, AHT20_ADDR);
     if (ret < 0) {
         return ret;
     }
 
-    *temp = temp_val.val1 * 100 + temp_val.val2 / 10000;
-    *humidity = hum_val.val1 * 100 + hum_val.val2 / 10000;
+    /* Check if busy */
+    if (data[0] & AHT20_STATUS_BUSY) {
+        printk("DEBUG: AHT20 still busy\n");
+        return -EBUSY;
+    }
+
+    /* Extract 20-bit humidity value (bits 12-31 of data bytes 1-5) */
+    raw_hum = ((uint32_t)data[1] << 12) | ((uint32_t)data[2] << 4) | ((data[3] >> 4) & 0x0F);
+    
+    /* Extract 20-bit temperature value (bits 0-19 of data bytes 3-5) */
+    raw_temp = (((uint32_t)data[3] & 0x0F) << 16) | ((uint32_t)data[4] << 8) | data[5];
+
+    /* Convert to actual values
+     * Humidity (%) = (raw / 2^20) * 100
+     * Temperature (°C) = (raw / 2^20) * 200 - 50
+     * We return values * 100 for 2 decimal precision
+     */
+    *humidity = (int32_t)((raw_hum * 10000ULL) / 1048576);  /* % * 100 */
+    *temp = (int32_t)(((raw_temp * 20000ULL) / 1048576) - 5000);  /* °C * 100 */
 
     return 0;
 }
@@ -167,30 +234,25 @@ static int read_dht11(const struct device *dev, int32_t *temp, int32_t *humidity
 static void sensor_read_thread(void *arg1, void *arg2, void *arg3)
 {
     const struct device *i2c_dev;
-    const struct device *dht11_dev = NULL;
     int32_t pressure, bmp_temp, dht_temp, humidity;
     int ret;
     bool bmp280_ok = false;
-    bool dht11_ok = false;
 
     /* Initialize I2C for BMP280 */
     i2c_dev = DEVICE_DT_GET(I2C1_NODE);
     if (device_is_ready(i2c_dev)) {
         uint8_t chip_id_reg = BMP280_REG_ID;
         uint8_t chip_id;
-        uint8_t ctrl_meas_reg = BMP280_REG_CTRL_MEAS;
-        uint8_t ctrl_meas_val = 0x57;
-        uint8_t config_reg = BMP280_REG_CONFIG;
-        uint8_t config_val = 0x00;
         
         /* Read chip ID using write_read */
         ret = i2c_write_read(i2c_dev, BMP280_ADDR, &chip_id_reg, 1, &chip_id, 1);
         if (ret == 0 && chip_id == 0x58) {
             /* Configure BMP280: normal mode, temp x2, press x16 */
-            ret = i2c_write(i2c_dev, &ctrl_meas_reg, 1, BMP280_ADDR);
-            ret |= i2c_write(i2c_dev, &ctrl_meas_val, 1, BMP280_ADDR);
-            ret |= i2c_write(i2c_dev, &config_reg, 1, BMP280_ADDR);
-            ret |= i2c_write(i2c_dev, &config_val, 1, BMP280_ADDR);
+            uint8_t ctrl_meas_cmd[2] = {BMP280_REG_CTRL_MEAS, 0x57};
+            uint8_t config_cmd[2] = {BMP280_REG_CONFIG, 0x00};
+            
+            ret = i2c_write(i2c_dev, ctrl_meas_cmd, 2, BMP280_ADDR);
+            ret |= i2c_write(i2c_dev, config_cmd, 2, BMP280_ADDR);
             
             /* Read calibration */
             if (bmp280_read_calibration(i2c_dev) == 0) {
@@ -205,23 +267,20 @@ static void sensor_read_thread(void *arg1, void *arg2, void *arg3)
         printk("WARNING: BMP280 not available\n");
     }
 
-    /* Initialize DHT11 */
-#if DT_NODE_EXISTS(DHT11_NODE)
-    dht11_dev = DEVICE_DT_GET(DHT11_NODE);
-    if (device_is_ready(dht11_dev)) {
-        dht11_ok = true;
-        printk("INFO: DHT11 initialized\n");
+    /* Initialize AHT20 */
+    bool aht20_ok = false;
+    ret = aht20_init(i2c_dev);
+    if (ret == 0) {
+        aht20_ok = true;
+        printk("INFO: AHT20 initialized (0x38)\n");
     } else {
-        printk("WARNING: DHT11 not ready\n");
+        printk("WARNING: AHT20 initialization failed (ret=%d)\n", ret);
     }
-#else
-    printk("WARNING: DHT11 not defined in device tree\n");
-#endif
 
     k_sleep(K_MSEC(100)); /* Let sensors stabilize */
 
-    /* Data collection loop */
-    for (int sample = 0; sample < TOTAL_SAMPLES; sample++) {
+    /* Data collection loop - runs continuously */
+    while (true) {
         uint32_t timestamp = k_uptime_get_32();
 
         /* Read BMP280 */
@@ -236,10 +295,11 @@ static void sensor_read_thread(void *arg1, void *arg2, void *arg3)
             bmp_temp = 0;
         }
 
-        /* Read DHT11 */
-        if (dht11_ok) {
-            ret = read_dht11(dht11_dev, &dht_temp, &humidity);
+        /* Read AHT20 */
+        if (aht20_ok) {
+            ret = read_aht20(i2c_dev, &dht_temp, &humidity);
             if (ret < 0) {
+                /* Read failed, reset values */
                 dht_temp = 0;
                 humidity = 0;
             }
@@ -248,18 +308,16 @@ static void sensor_read_thread(void *arg1, void *arg2, void *arg3)
             humidity = 0;
         }
 
-        /* Print CSV: Timestamp,Pressure,BMP_Temp,DHT_Temp,Humidity */
+        /* Print CSV: Timestamp,Pressure,BMP_Temp,AHT_Temp,Humidity */
         printk("%u,%d.%02d,%d.%02d,%d.%02d,%d.%02d\n",
                timestamp,
                pressure / 100, pressure % 100,
                bmp_temp / 100, bmp_temp % 100,
-               dht_temp / 100, dht_temp % 100,
+               dht_temp / 100, abs(dht_temp % 100),
                humidity / 100, humidity % 100);
 
         k_sleep(K_MSEC(SAMPLE_INTERVAL_MS));
     }
-
-    printk("\nData collection complete. %d samples collected.\n", TOTAL_SAMPLES);
 }
 
 K_THREAD_DEFINE(sensor_thread_id, 2048,
@@ -276,11 +334,11 @@ int main(void)
     printk("RTOS: Zephyr RTOS\n");
     printk("Sensors:\n");
     printk("  - BMP280 Pressure Sensor (I2C raw)\n");
-    printk("  - DHT11 Temp/Humidity (Sensor driver)\n");
-    printk("Sampling: 1 Hz for 5 minutes\n");
+    printk("  - AHT20 Temp/Humidity (I2C raw)\n");
+    printk("Sampling: 1 Hz continuous\n");
     printk("========================================\n\n");
 
-    printk("Timestamp,Pressure,BMP_Temp,DHT_Temp,Humidity\n");
+    printk("Timestamp,Pressure,BMP_Temp,AHT_Temp,Humidity\n");
 
     return 0;
 }

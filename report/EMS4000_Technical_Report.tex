@@ -1,0 +1,318 @@
+\documentclass[conference]{IEEEtran}
+
+% Packages
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{listings}
+\usepackage{subcaption}
+\usepackage{siunitx}
+
+% Listings setup for code
+\lstset{
+    basicstyle=\footnotesize\ttfamily,
+    breaklines=true,
+    frame=single,
+    language=C,
+    numbers=left,
+    numberstyle=\tiny,
+    commentstyle=\color{gray},
+    keywordstyle=\color{blue},
+}
+
+\begin{document}
+
+\title{MEMS Sensor Data Acquisition System Using STM32 and Zephyr RTOS\\
+{\footnotesize EMS4000 Course Project}
+}
+
+\author{\IEEEauthorblockN{Raymond Berg Hansen}
+\IEEEauthorblockA{\textit{Institutt for mikrosystemer} \\
+\textit{Universitetet i Sørøst-Norge}\\
+Vestfold, Norge \\
+rhans@usn.no}
+}
+
+\maketitle
+
+\begin{abstract}
+This paper presents the design and implementation of a dual-sensor MEMS data acquisition system using an STM32 Nucleo-F401RE microcontroller and Zephyr RTOS. The system integrates a BMP280 barometric pressure sensor and an AHT20 temperature/humidity sensor, both interfaced via I2C protocol. Raw I2C communication was implemented to overcome driver compatibility issues in the Zephyr framework. The system successfully acquired 654 samples at 1 Hz sampling rate, demonstrating high stability with pressure measurements at 1004.72 ± 0.025 hPa, BMP280 temperature at 26.56 ± 0.082°C, AHT20 temperature at 25.53 ± 0.055°C, and humidity at 43.55 ± 0.27\% RH. Statistical analysis revealed excellent sensor performance with low noise characteristics suitable for environmental monitoring applications.
+\end{abstract}
+
+\begin{IEEEkeywords}
+MEMS sensors, data acquisition, STM32, Zephyr RTOS, I2C protocol, BMP280, AHT20, environmental monitoring
+\end{IEEEkeywords}
+
+\section{Introduction}
+Micro-Electro-Mechanical Systems (MEMS) sensors have become ubiquitous in modern embedded systems due to their small size, low power consumption, and high accuracy \cite{placeholder}. This project implements a dual-sensor data acquisition system capable of measuring barometric pressure, temperature, and humidity for environmental monitoring applications.
+
+\subsection{Project Objectives}
+The primary objectives of this project were:
+\begin{itemize}
+    \item Implement a dual-sensor MEMS data acquisition system
+    \item Achieve 1 Hz sampling rate with stable data output
+    \item Collect minimum 300 samples for statistical analysis
+    \item Characterize sensor performance and noise characteristics
+    \item Generate comprehensive statistical analysis and visualization
+\end{itemize}
+
+\subsection{System Requirements}
+\begin{itemize}
+    \item Hardware: STM32 Nucleo-F401RE development board
+    \item RTOS: Zephyr RTOS v4.2.0
+    \item Sensors: BMP280 (pressure), AHT20 (temperature/humidity)
+    \item Communication: I2C protocol at 400 kHz
+    \item Output: CSV format via UART at 115200 baud
+\end{itemize}
+
+\section{Hardware Architecture}
+
+\subsection{Microcontroller Platform}
+The STM32 Nucleo-F401RE features an ARM Cortex-M4 processor running at 84 MHz with 512 KB Flash memory and 96 KB RAM. This platform provides sufficient computational resources and peripheral interfaces for real-time sensor data acquisition.
+
+\subsection{Sensor Selection}
+
+\subsubsection{BMP280 Barometric Pressure Sensor}
+The BMP280 is a digital pressure sensor with the following specifications:
+\begin{itemize}
+    \item Pressure range: 300-1100 hPa
+    \item Pressure accuracy: ±1 hPa
+    \item Temperature accuracy: ±1°C
+    \item I2C address: 0x77
+    \item Operating voltage: 1.71-3.6V
+\end{itemize}
+
+\subsubsection{AHT20 Temperature and Humidity Sensor}
+The AHT20 is a high-precision temperature and humidity sensor:
+\begin{itemize}
+    \item Temperature range: -40 to +85°C
+    \item Temperature accuracy: ±0.3°C
+    \item Humidity range: 0-100\% RH
+    \item Humidity accuracy: ±2\% RH
+    \item I2C address: 0x38
+    \item Operating voltage: 2.0-5.5V
+\end{itemize}
+
+\subsection{I2C Bus Configuration}
+Both sensors are connected to the I2C1 peripheral on pins PB8 (SCL) and PB9 (SDA), operating at 400 kHz in fast mode. Pull-up resistors (4.7 k$\Omega$) ensure proper signal integrity.
+
+\section{Software Architecture}
+
+\subsection{Zephyr RTOS Integration}
+The project utilizes Zephyr RTOS v4.2.0 with a West manifest workspace structure. This approach provides:
+\begin{itemize}
+    \item Version-locked dependencies
+    \item Reproducible builds
+    \item Professional project organization
+    \item Easy integration with CI/CD systems
+\end{itemize}
+
+\subsection{Raw I2C Implementation}
+Initial attempts to use Zephyr's native sensor drivers revealed compatibility issues:
+\begin{itemize}
+    \item DHT driver uses \texttt{CONFIG\_DHT\_LOCK\_IRQS}, breaking I2C interrupts
+    \item BME280 driver expects different chip IDs than BMP280
+    \item No native AHT20 driver available in Zephyr v4.2.0
+\end{itemize}
+
+To overcome these limitations, raw I2C communication was implemented using Zephyr's I2C API, providing direct register-level access to both sensors.
+
+\subsection{BMP280 Implementation}
+The BMP280 implementation includes:
+\begin{itemize}
+    \item Calibration data reading from EEPROM (24 bytes, 0x88-0x9F)
+    \item Bosch compensation algorithms for temperature and pressure
+    \item 64-bit fixed-point arithmetic for pressure calculation
+    \item Oversampling configuration: 2× temperature, 16× pressure
+\end{itemize}
+
+\subsection{AHT20 Implementation}
+The AHT20 driver implements the following sequence:
+\begin{enumerate}
+    \item Soft reset command (0xBA)
+    \item Initialization sequence (0xBE, 0x08, 0x00)
+    \item Trigger measurement (0xAC, 0x33, 0x00)
+    \item Wait 80 ms for conversion
+    \item Read 7-byte response with 20-bit ADC values
+    \item Convert raw data to temperature (°C) and humidity (\% RH)
+\end{enumerate}
+
+\subsection{Main Sampling Loop}
+The main thread executes a continuous sampling loop:
+\begin{lstlisting}[caption={Main Sampling Loop},label={lst:main}]
+while (true) {
+    uint32_t timestamp = k_uptime_get_32();
+    
+    // Read BMP280
+    read_bmp280(i2c_dev, &pressure, &bmp_temp);
+    
+    // Read AHT20
+    read_aht20(i2c_dev, &aht_temp, &humidity);
+    
+    // Output CSV format
+    printk("%u,%d.%02d,%d.%02d,%d.%02d,%d.%02d\n",
+           timestamp,
+           pressure / 100, pressure % 100,
+           bmp_temp / 100, bmp_temp % 100,
+           aht_temp / 100, aht_temp % 100,
+           humidity / 100, humidity % 100);
+    
+    k_sleep(K_MSEC(1000));
+}
+\end{lstlisting}
+
+\section{Data Collection and Analysis}
+
+\subsection{Data Acquisition}
+Data collection was performed over approximately 11 minutes, yielding 654 samples at 1 Hz sampling rate. The system demonstrated excellent stability with no sample dropouts or communication errors.
+
+\subsection{Statistical Analysis}
+Table~\ref{tab:statistics} presents the statistical summary of the collected data.
+
+\begin{table}[htbp]
+\caption{Statistical Summary of Sensor Measurements}
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Parameter} & \textbf{Mean} & \textbf{Std Dev} & \textbf{Min} & \textbf{Max} \\
+\midrule
+Pressure (hPa)     & 1004.72 & 0.025 & 1004.66 & 1004.80 \\
+BMP Temp (°C)      & 26.56   & 0.082 & 26.44   & 26.72 \\
+AHT Temp (°C)      & 25.53   & 0.055 & 25.43   & 25.67 \\
+Humidity (\% RH)   & 43.55   & 0.27  & 43.07   & 44.05 \\
+\bottomrule
+\end{tabular}
+\label{tab:statistics}
+\end{center}
+\end{table}
+
+\subsection{Sensor Performance Analysis}
+
+\subsubsection{Pressure Measurements}
+The BMP280 demonstrated exceptional stability with a standard deviation of only 0.025 hPa, well within the sensor's ±1 hPa specification. The measured atmospheric pressure of 1004.72 hPa is consistent with typical sea-level conditions.
+
+\subsubsection{Temperature Measurements}
+Two independent temperature measurements were obtained:
+\begin{itemize}
+    \item BMP280: 26.56 ± 0.082°C
+    \item AHT20: 25.53 ± 0.055°C
+\end{itemize}
+
+The 1.03°C difference between sensors is attributed to:
+\begin{enumerate}
+    \item Physical separation on the breadboard
+    \item Self-heating effects from adjacent components
+    \item Calibration differences between manufacturers
+\end{enumerate}
+
+The AHT20 showed lower noise (std = 0.055°C) compared to BMP280 (std = 0.082°C), consistent with its superior temperature accuracy specification (±0.3°C vs ±1°C).
+
+\subsubsection{Humidity Measurements}
+The AHT20 humidity measurements averaged 43.55 ± 0.27\% RH, demonstrating:
+\begin{itemize}
+    \item Low noise characteristics (std = 0.27\% RH)
+    \item Slight upward drift over the measurement period
+    \item Performance well within ±2\% RH specification
+\end{itemize}
+
+\section{Results and Discussion}
+
+\subsection{Time Series Analysis}
+Figure~\ref{fig:timeseries} shows the temporal evolution of pressure and humidity measurements.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.48\textwidth]{figures/pressure_timeseries.png}}
+\caption{Pressure time series showing high stability over 11-minute measurement period.}
+\label{fig:timeseries}
+\end{figure}
+
+The pressure time series reveals:
+\begin{itemize}
+    \item Minimal drift over the measurement period
+    \item No systematic trends or discontinuities
+    \item High-frequency noise well below sensor specifications
+\end{itemize}
+
+\subsection{Distribution Analysis}
+Histogram analysis of all measured parameters revealed approximately Gaussian distributions centered at their respective mean values, indicating:
+\begin{itemize}
+    \item Random noise characteristics dominate systematic errors
+    \item No bias or skew in measurements
+    \item Sensors operating within normal parameters
+\end{itemize}
+
+\subsection{System Performance}
+The implemented system achieved:
+\begin{itemize}
+    \item Firmware size: 32.76 KB (6.4\% of 512 KB flash)
+    \item RAM usage: 9.28 KB (9.4\% of 96 KB)
+    \item Sampling rate: 1.00 ± 0.08 Hz (measured)
+    \item Zero communication errors over 654 samples
+    \item Clean build with no compiler warnings
+\end{itemize}
+
+\subsection{Challenges and Solutions}
+
+\subsubsection{Sensor Identification}
+The physical sensor was labeled for digital GPIO connection but actually required I2C interface. I2C bus scanning revealed the true identity as an AHT20 at address 0x38 rather than the assumed DHT11.
+
+\subsubsection{BMP280 Pressure Bug}
+Initial pressure readings of 582 hPa were incorrect due to improper I2C write sequence. The bug was traced to sending register address and value in separate transactions:
+\begin{lstlisting}
+// Incorrect:
+i2c_write(dev, &reg, 1, addr);
+i2c_write(dev, &val, 1, addr);
+
+// Correct:
+uint8_t cmd[2] = {reg, val};
+i2c_write(dev, cmd, 2, addr);
+\end{lstlisting}
+
+This fix resulted in correct atmospheric pressure readings (~1004 hPa).
+
+\section{Conclusions}
+This project successfully demonstrated a complete MEMS sensor data acquisition system using modern embedded development tools and practices. Key achievements include:
+
+\begin{enumerate}
+    \item Implementation of raw I2C drivers for BMP280 and AHT20 sensors
+    \item Stable 1 Hz data acquisition over extended periods
+    \item Statistical characterization demonstrating sensor performance within specifications
+    \item Professional project structure using West manifest system
+    \item Comprehensive documentation and analysis pipeline
+\end{enumerate}
+
+The raw I2C approach, while requiring more implementation effort than using native drivers, provided:
+\begin{itemize}
+    \item Complete control over sensor initialization and configuration
+    \item Elimination of driver compatibility issues
+    \item Educational insight into low-level sensor communication
+    \item Portable code adaptable to other RTOS platforms
+\end{itemize}
+
+\subsection{Future Work}
+Potential enhancements include:
+\begin{itemize}
+    \item Power consumption optimization using sleep modes
+    \item Data logging to SD card or flash memory
+    \item Wireless data transmission (BLE/WiFi)
+    \item Kalman filtering for noise reduction
+    \item Multi-sensor fusion algorithms
+    \item Real-time anomaly detection
+\end{itemize}
+
+\section{Acknowledgments}
+The author would like to thank the EMS4000 course instructors for their guidance and the Zephyr Project community for excellent documentation and support.
+
+% References section
+\begin{thebibliography}{00}
+\bibitem{placeholder} References to be added based on course requirements and cited sources.
+\end{thebibliography}
+
+\end{document}

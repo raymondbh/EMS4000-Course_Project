@@ -1,0 +1,36 @@
+============================================================
+EMS4000 SENSOR DATA ANALYSIS REPORT
+============================================================
+
+Data file: ../data/sensor_data.csv
+Number of samples: 654
+Sampling duration: 654 seconds (~10.9 minutes)
+
+Pressure:
+  Mean:   1004.724985
+  Std:    0.025123
+  Min:    1004.660000
+  Max:    1004.800000
+  Median: 1004.730000
+
+BMP_Temp:
+  Mean:   26.556942
+  Std:    0.082214
+  Min:    26.440000
+  Max:    26.720000
+  Median: 26.570000
+
+AHT_Temp:
+  Mean:   25.532951
+  Std:    0.054920
+  Min:    25.430000
+  Max:    25.670000
+  Median: 25.540000
+
+Humidity:
+  Mean:   43.551774
+  Std:    0.273831
+  Min:    43.070000
+  Max:    44.050000
+  Median: 43.465000
+
